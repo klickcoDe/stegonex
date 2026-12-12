@@ -1,0 +1,426 @@
+import io
+
+import streamlit as st
+from PIL import Image
+
+from modules.steganography import (
+    encode_image,
+    decode_image,
+    get_image_mode
+)
+
+from modules.ocr import extract_text
+
+
+# ==========================================
+# KONFIGURASI APLIKASI
+# ==========================================
+
+st.set_page_config(
+    page_title="StegoNex",
+    page_icon="🔐",
+    layout="wide"
+)
+
+
+# ==========================================
+# CUSTOM CSS
+# ==========================================
+
+st.markdown("""
+<style>
+    .stApp {
+        background-color: #0E1525;
+    }
+
+    .main-title {
+        font-size: 42px;
+        font-weight: 800;
+        color: #55D6D0;
+        letter-spacing: 2px;
+    }
+
+    .subtitle {
+        color: #AAB8CC;
+        font-size: 14px;
+    }
+
+    .section-title {
+        font-size: 24px;
+        font-weight: 700;
+    }
+
+    div[data-testid="stMetric"] {
+        background-color: #18243A;
+        padding: 15px;
+        border-radius: 10px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+
+# ==========================================
+# HEADER
+# ==========================================
+
+st.markdown(
+    '<div class="main-title">🔐 StegoNex</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="subtitle">'
+    'HIDE. ENCRYPT. REVEAL. | Secure Image Intelligence Platform'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+st.divider()
+
+
+# ==========================================
+# SIDEBAR
+# ==========================================
+
+st.sidebar.title("StegoNex")
+st.sidebar.caption("Image Security Platform")
+
+menu = st.sidebar.radio(
+    "Navigation",
+    [
+        "Home",
+        "Encode",
+        "Decode",
+        "OCR",
+        "About"
+    ]
+)
+
+
+# ==========================================
+# HOME
+# ==========================================
+
+if menu == "Home":
+
+    st.title("Welcome to StegoNex")
+
+    st.write(
+        "Platform untuk menyembunyikan pesan, "
+        "mengamankan informasi, dan membaca teks dari gambar."
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.metric("Core Engine", "3")
+
+    with col2:
+        st.metric("Encryption", "AES-256")
+
+    with col3:
+        st.metric("Steganography", "LSB")
+
+    st.divider()
+
+    st.subheader("Available Features")
+
+    st.markdown("""
+    - 🔐 **Encode:** Menyisipkan pesan rahasia ke dalam gambar.
+    - 🔎 **Decode:** Mengambil pesan tersembunyi dari gambar.
+    - 📝 **OCR:** Membaca tulisan yang terlihat pada gambar.
+    """)
+
+
+# ==========================================
+# ENCODE
+# ==========================================
+
+elif menu == "Encode":
+
+    st.title("Encode Secret Message")
+
+    st.write(
+        "Sisipkan pesan rahasia ke dalam gambar "
+        "dengan enkripsi AES-256-GCM dan metode LSB."
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload cover image",
+        type=["png", "jpg", "jpeg"],
+        key="encode_upload"
+    )
+
+    if uploaded_file:
+
+        image = Image.open(uploaded_file).convert("RGB")
+
+        st.image(
+            image,
+            caption="Cover Image",
+            use_container_width=True
+        )
+
+        st.caption(
+            f"Resolusi: {image.width} × {image.height}"
+        )
+
+        message = st.text_area(
+            "Secret Message",
+            placeholder="Tuliskan pesan rahasia..."
+        )
+
+        password = st.text_input(
+            "Encryption Password",
+            type="password"
+        )
+
+        confirm_password = ""
+        if password:
+            confirm_password = st.text_input(
+                "Confirm Password",
+                type="password"
+            )
+
+        if st.button(
+            "Encode Message",
+            type="primary",
+            use_container_width=True
+        ):
+
+            if not message:
+                st.error(
+                    "Pesan wajib diisi."
+                )
+
+            elif password and password != confirm_password:
+                st.error(
+                    "Konfirmasi password tidak cocok."
+                )
+
+            else:
+
+                try:
+
+                    stego_image = encode_image(
+                        image,
+                        message,
+                        password=password.strip() or None
+                    )
+
+                    buffer = io.BytesIO()
+
+                    stego_image.save(
+                        buffer,
+                        format="PNG"
+                    )
+
+                    st.success(
+                        "Pesan berhasil disisipkan!"
+                    )
+
+                    st.image(
+                        stego_image,
+                        caption="Stego Image",
+                        use_container_width=True
+                    )
+
+                    st.download_button(
+                        "Download Stego Image",
+                        data=buffer.getvalue(),
+                        file_name="stegonex_output.png",
+                        mime="image/png",
+                        use_container_width=True
+                    )
+
+                except Exception as error:
+                    st.error(str(error))
+
+
+# ==========================================
+# DECODE
+# ==========================================
+
+elif menu == "Decode":
+
+    st.title("Decode Secret Message")
+
+    st.write(
+        "Ekstrak pesan rahasia dari gambar StegoNex."
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload stego image",
+        type=["png"],
+        key="decode_upload"
+    )
+
+    if uploaded_file:
+
+        image = Image.open(uploaded_file)
+
+        st.image(
+            image,
+            caption="Uploaded Stego Image",
+            use_container_width=True
+        )
+
+        try:
+            mode = get_image_mode(image)
+
+            if mode == "password":
+                st.info("Gambar ini menggunakan enkripsi. Password diperlukan.")
+
+                password = st.text_input(
+                    "Decryption Password",
+                    type="password",
+                    key="decode_password"
+                )
+            else:
+                st.success("Gambar ini tidak menggunakan password.")
+                password = None
+
+            if st.button(
+                "Decode Message",
+                type="primary",
+                use_container_width=True
+            ):
+                if mode == "password" and not password:
+                    st.error("Masukkan password untuk membuka pesan.")
+                else:
+                    try:
+                        message = decode_image(
+                            image,
+                            password=password
+                        )
+
+                        st.success("Pesan berhasil ditemukan!")
+
+                        st.text_area(
+                            "Extracted Message",
+                            value=message,
+                            height=180
+                        )
+
+                    except Exception as error:
+                        st.error(str(error))
+
+        except Exception as error:
+            st.error(str(error))
+
+
+# ==========================================
+# OCR
+# ==========================================
+
+elif menu == "OCR":
+
+    st.title("Optical Character Recognition")
+
+    st.write(
+        "Ekstrak tulisan yang terlihat pada gambar."
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload image",
+        type=["png", "jpg", "jpeg"],
+        key="ocr_upload"
+    )
+
+    language = st.selectbox(
+        "OCR Language",
+        options=["ind+eng", "ind", "eng"],
+        format_func=lambda x: {
+            "ind+eng": "Indonesia + English",
+            "ind": "Indonesia",
+            "eng": "English"
+        }[x]
+    )
+
+    if uploaded_file:
+
+        image = Image.open(uploaded_file)
+
+        st.image(
+            image,
+            caption="OCR Input",
+            use_container_width=True
+        )
+
+        if st.button(
+            "Extract Text",
+            type="primary",
+            use_container_width=True
+        ):
+
+            try:
+
+                result = extract_text(
+                    image,
+                    language
+                )
+
+                if result:
+
+                    st.success(
+                        "OCR berhasil dijalankan!"
+                    )
+
+                    st.text_area(
+                        "Extracted Text",
+                        value=result,
+                        height=250
+                    )
+
+                    st.download_button(
+                        "Download TXT",
+                        data=result.encode("utf-8"),
+                        file_name="stegonex_ocr.txt",
+                        mime="text/plain"
+                    )
+
+                else:
+
+                    st.warning(
+                        "Tidak ada teks yang terdeteksi."
+                    )
+
+            except Exception as error:
+
+                st.error(str(error))
+
+
+# ==========================================
+# ABOUT
+# ==========================================
+
+elif menu == "About":
+
+    st.title("About StegoNex")
+
+    st.write("""
+    StegoNex merupakan aplikasi web untuk
+    keamanan informasi berbasis gambar.
+    """)
+
+    st.subheader("Technologies")
+
+    st.markdown("""
+    - Python
+    - Streamlit
+    - AES-256-GCM
+    - PBKDF2-HMAC-SHA256
+    - LSB Steganography
+    - Pillow
+    - NumPy
+    - Tesseract OCR
+    """)
+
+    st.subheader("Security Architecture")
+
+    st.info(
+        "Pesan dienkripsi sebelum disisipkan ke dalam gambar. "
+        "OCR bekerja secara terpisah untuk membaca teks yang terlihat."
+    )
+
+    st.caption("StegoNex | Hide. Encrypt. Reveal.")
